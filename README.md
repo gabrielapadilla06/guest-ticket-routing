@@ -11,6 +11,22 @@ Rules for how each stranded guest ticket gets handled during the Lisbon check-in
 
 The Stranded guest support agent team follows these rules, and later work builds on them.
 
+## Description
+
+There are three ticket types: **rebooking**, **refund** and **safety**. The rules decide which tickets must go to a human and which ones the AI can resolve.
+
+- The AI cannot make any refund or rebooking without a human's approval.
+- Five safety signals decide whether a ticket goes to a human:
+  - `injury_or_medical_need`
+  - `threat_or_violence`
+  - `nowhere_safe_to_wait`
+  - `unaccompanied_minor`
+  - `stated_fear_of_person`
+- If the AI is not sure what to do, it can call a human. Anger alone, or a callback request alone, stays automated. Any safety signal goes to a human first.
+- If a ticket is flagged, the agent must only keep the guest in the loop until a human can respond.
+
+Full rules: [specs/001-ticket-handling-rules/spec.md](specs/001-ticket-handling-rules/spec.md)
+
 ## Setup
 
 ```bash
