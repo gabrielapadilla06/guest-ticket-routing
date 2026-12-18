@@ -93,6 +93,24 @@ claude mcp add guest-rebooking -- .venv/Scripts/guest-rebooking-tools
 
 On macOS or Linux the commands are in `.venv/bin/`.
 
+## Tool description vs rules
+
+`issue_refund` carries the most rules. This table compares its description in [tools.py](src/guest_ticket_routing/tools.py) with the rules in [spec.md](specs/001-ticket-handling-rules/spec.md):
+
+| The description says | Rule in spec.md | Verdict |
+|---|---|---|
+| "Refund a refund ticket: a guest who asks for their money back instead of another home." | FR-006: a ticket is a refund if the guest asks for their money back instead of another home | Matches |
+| "Never use this on a safety ticket before handoff_to_safety_agent: if the guest describes, or may describe, any of the five safety signals, a human gets the ticket first and decides any refund." | FR-003, FR-005 and FR-010 | Matches FR-003 and FR-005, which also treat doubt as safety. Weaker than FR-010 |
+| "Anything unclear, including safety or a rebooking mixed with a refund, goes to a human instead." | FR-007 and FR-008 | Goes further than FR-008, and falls short of FR-007 |
+| "A human approves every refund." | FR-009 | Matches. Without a human's yes, the tool refuses |
+| "It is never more than the total paid, and it closes the stay." | Assumptions: refund amounts and the `total_paid` cap are out of scope | Goes further |
+
+Gaps:
+
+- **Weaker than FR-010.** FR-010 allows no booking tool on a safety ticket other than the hand-off, at any point. The description only rules out `issue_refund` before the hand-off. The tool also stops blocking once a human closes the case, which leaves Claude's reading of the message as the only check.
+- **FR-007 and FR-008.** FR-008 says the AI *may* send an unsure ticket to a human, but the tool always does. It also has no exception for anger or a callback request, which FR-007 requires. Claude's reading counts "a call to talk through options" as another option, so a refund guest who asks for a call can end up with a human.
+- **Rules the spec leaves out.** The `total_paid` cap and "one remedy per stay" come from the tool, not from spec.md.
+
 ## Setup
 
 ```bash
