@@ -29,3 +29,21 @@ def test_each_agent_sees_only_its_own_tools():
 
 def test_all_six_tools_exist():
     assert len(set().union(*EXPECTED.values())) == 6
+
+
+async def _descriptions():
+    found = {}
+    for ticket_type in EXPECTED:
+        async with Client(build_server(ticket_type)) as client:
+            found.update({tool.name: tool.description for tool in await client.list_tools()})
+    return found
+
+
+def test_refund_and_hold_say_never_before_the_safety_hand_off():
+    descriptions = asyncio.run(_descriptions())
+    assert len(descriptions) == 6 and all(descriptions.values())
+    for name in ("issue_refund", "hold_booking"):
+        assert (
+            "Never use this on a safety ticket before handoff_to_safety_agent"
+            in descriptions[name]
+        )

@@ -39,9 +39,9 @@ Each ticket type has its own MCP server (built with FastMCP), so each agent only
 
 - **`handoff_to_safety_agent`** opens a case for a live Trust and Safety agent. It tells the guest that a person has their case, then checks in with the guest every 2 minutes until a human takes the case.
 - **`lookup_reservation`** finds the guest's original reservation in the tickets file: price, total paid, neighbourhood, number of guests, bedrooms, dates and the 120% price ceiling.
-- **`issue_refund`** has Claude read everything the guest wrote. It refunds only when the guest clearly asks for their money back, offers no other option and describes nothing related to safety. Anything unclear, including a guest who mixes safety or a rebooking with a refund, goes to a human through the safety hand-off. A refund is never more than `total_paid`.
+- **`issue_refund`** is never used on a safety ticket before `handoff_to_safety_agent`. It has Claude read everything the guest wrote. It refunds only when the guest clearly asks for their money back, offers no other option and describes nothing related to safety. Anything unclear, including a guest who mixes safety or a rebooking with a refund, goes to a human through the safety hand-off. A refund is never more than `total_paid`.
 - **`search_open_listings`** returns comparable homes from the open listings export: open for the whole stay, fits the party, enough bedrooms, `available`, and at most 120% of the original nightly price. The guest's preferred neighbourhoods come first.
-- **`hold_booking`** sets a home's `status` to `on_hold` in the open listings file. A ticket holds one home at a time.
+- **`hold_booking`** is never used on a safety ticket before `handoff_to_safety_agent`. It sets a home's `status` to `on_hold` in the open listings file. A ticket holds one home at a time.
 - **`message_host`** messages the host to confirm the held home, then sets its `status` to `booked`. There is no live host messaging system, so the host reply is simulated.
 
 A human approves every refund, hold and booking before it happens. The MCP client asks the person at the keyboard. If nobody approves, nothing changes. Once a ticket is with a human, every refund, hold and booking on it is blocked.

@@ -70,13 +70,17 @@ async def handoff_to_safety_agent(
         Field(description="Every safety signal the guest's message describes, if any."),
     ] = [],
 ) -> dict[str, Any]:
-    """Send the ticket to a live Trust and Safety agent (a human) right away.
+    """Send a safety ticket to a live Trust and Safety agent (a human).
 
-    Use this as soon as the guest describes any safety signal, or when you are
-    unsure about the guest's input. The guest is told that a person has their case
-    and gets a check-in every 2 minutes until a human replies. After this call,
-    only keep the guest in the loop: no refund, hold, booking or promise of either.
-    The human decides everything else.
+    Call this first, before anything else, when the guest describes, or may
+    describe, any of the five safety signals: injury_or_medical_need,
+    threat_or_violence, nowhere_safe_to_wait, unaccompanied_minor or
+    stated_fear_of_person. Also call it when you are unsure what to do for any
+    reason other than anger or a callback request. Read the signals from what the
+    guest describes, not from keywords. Anger, exaggeration, luggage or children
+    travelling with adults are not signals. After the hand-off, only keep the
+    guest in the loop: they are told a person has their case and get a check-in
+    every 2 minutes. Never offer or promise a refund or a home.
     """
     if not reason.strip():
         raise ToolError("Give the reason this ticket needs a human.")
@@ -95,13 +99,12 @@ async def lookup_reservation(
         str | None, Field(description="Reservation ID, for example RES-2026-10001.")
     ] = None,
 ) -> dict[str, Any]:
-    """Look up the guest's original reservation from the stranded guest tickets file.
+    """Look up the guest's original reservation. Read-only: it changes nothing.
 
-    Returns the price (nightly and total paid), the location (neighbourhood and
-    original listing), the number of guests, bedrooms, dates and nights, the price
-    ceiling a comparable home must stay under, and what has been done on the case
-    so far (hold, booking, refund, open hand-off). Give a ticket_id or a
-    reservation_id.
+    Returns the price (nightly and total paid), location, number of guests,
+    bedrooms, dates and nights, the 120% price ceiling for a comparable home, and
+    what has already happened on the case (hold, booking, refund, open hand-off).
+    Give a ticket_id or a reservation_id.
     """
     ticket = _ticket(ticket_id, reservation_id)
     view = data.reservation_view(ticket)
@@ -127,17 +130,15 @@ async def issue_refund(
         ),
     ] = [],
 ) -> dict[str, Any]:
-    """Refund the guest, but only when they clearly want a refund and nothing else.
+    """Refund a refund ticket: a guest who asks for their money back instead of another home.
 
-    Claude first reads everything the guest wrote. The refund goes ahead only if
-    the guest clearly asks for their money back, offers no other option (such as
-    another home), and describes nothing related to safety. If any of that is
-    unclear, or the guest mixes safety with a refund, or mixes a refund with a
-    rebooking, the ticket goes to a human through the safety hand-off instead,
-    stating that the guest's input is unclear.
-
-    A clear refund is never more than the total the guest paid, and it is only
-    issued after a human approves it. A refund closes the stay.
+    Never use this on a safety ticket before handoff_to_safety_agent: if the guest
+    describes, or may describe, any of the five safety signals, a human gets the
+    ticket first and decides any refund. As a backstop, Claude reads what the
+    guest wrote. The refund goes ahead only for a clear refund-only request with
+    nothing about safety. Anything unclear, including safety or a rebooking mixed
+    with a refund, goes to a human instead. A human approves every refund. It is
+    never more than the total paid, and it closes the stay.
     """
     ticket = _ticket(ticket_id)
     tid = ticket["ticket_id"]
@@ -245,14 +246,14 @@ async def search_open_listings(
     ] = [],
     limit: Annotated[int, Field(ge=1, le=50, description="How many homes to return.")] = 10,
 ) -> dict[str, Any]:
-    """Find open homes in the Lisbon open listings export that are comparable to the
-    guest's original stay.
+    """Find comparable open homes for a rebooking ticket. Read-only: nothing is held.
 
-    A home is comparable only if it is open for the whole stay, fits the party,
-    has at least as many bedrooms, is available right now (not on_hold or booked),
-    and costs at most 120% of the original nightly price. Results put the guest's
-    preferred neighbourhoods first, then the original one, then the rest, cheapest
-    first within each group.
+    A rebooking ticket is a guest with no safety signal who wants to keep staying
+    in Lisbon, including one who asked for a callback or something else. A home
+    is comparable only if it is open for the whole stay, fits the party, has at
+    least as many bedrooms, is available (not on_hold or booked) and costs at most
+    120% of the original nightly price. The guest's preferred neighbourhoods come
+    first, then the original one, then the rest, cheapest first within each.
     """
     ticket = _ticket(ticket_id)
     listings = data.load_listings(get_settings().listings_csv)
@@ -281,12 +282,13 @@ async def search_open_listings(
 
 
 async def hold_booking(ticket_id: TicketId, listing_id: ListingId, ctx: Context) -> dict[str, Any]:
-    """Put a comparable home on hold for the guest: its status in the open listings
-    file changes to on_hold.
+    """Hold a comparable home for a rebooking ticket: its listing status becomes on_hold.
 
-    Only after a human approves. A ticket holds one home at a time: holding a new
-    one releases the previous hold. Then use message_host to confirm with the host
-    and book.
+    Never use this on a safety ticket before handoff_to_safety_agent: if the guest
+    describes, or may describe, any of the five safety signals, a human gets the
+    ticket first and decides any rebooking. A human approves every hold. A ticket
+    holds one home at a time, so holding a new one releases the old hold. Then use
+    message_host to book it.
     """
     ticket = _ticket(ticket_id)
     tid = ticket["ticket_id"]
@@ -356,11 +358,11 @@ async def message_host(
     ],
     ctx: Context,
 ) -> dict[str, Any]:
-    """Message the host of a held home to confirm it is available, then book it:
-    its status in the open listings file changes to booked.
+    """Message the host of a held home to confirm it, then book it: its status becomes booked.
 
-    The home must already be on hold for this ticket (hold_booking). The booking
-    only happens after a human approves it, and only if the host confirms.
+    The home must already be on hold for this ticket (hold_booking). A human
+    approves every booking before the host is messaged, and the booking happens
+    only if the host confirms.
     """
     if not message.strip():
         raise ToolError("Write the message for the host.")
