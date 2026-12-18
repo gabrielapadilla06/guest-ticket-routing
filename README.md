@@ -27,6 +27,53 @@ There are three ticket types: **rebooking**, **refund** and **safety**. The rule
 
 Full rules: [specs/001-ticket-handling-rules/spec.md](specs/001-ticket-handling-rules/spec.md)
 
+## Booking tools
+
+Each ticket type has its own MCP server (built with FastMCP), so each agent only sees its own tools:
+
+| Ticket type | Server command | Tools |
+|---|---|---|
+| safety | `guest-safety-tools` | `handoff_to_safety_agent` |
+| refund | `guest-refund-tools` | `lookup_reservation`, `issue_refund` |
+| rebooking | `guest-rebooking-tools` | `lookup_reservation`, `search_open_listings`, `hold_booking`, `message_host` |
+
+- **`handoff_to_safety_agent`** opens a case for a live Trust and Safety agent. It tells the guest that a person has their case, then checks in with the guest every 2 minutes until a human takes the case.
+- **`lookup_reservation`** finds the guest's original reservation in the tickets file: price, total paid, neighbourhood, number of guests, bedrooms, dates and the 120% price ceiling.
+- **`issue_refund`** has Claude read everything the guest wrote. It refunds only when the guest clearly asks for their money back, offers no other option and describes nothing related to safety. Anything unclear, including a guest who mixes safety or a rebooking with a refund, goes to a human through the safety hand-off. A refund is never more than `total_paid`.
+- **`search_open_listings`** returns comparable homes from the open listings export: open for the whole stay, fits the party, enough bedrooms, `available`, and at most 120% of the original nightly price. The guest's preferred neighbourhoods come first.
+- **`hold_booking`** sets a home's `status` to `on_hold` in the open listings file. A ticket holds one home at a time.
+- **`message_host`** messages the host to confirm the held home, then sets its `status` to `booked`. There is no live host messaging system, so the host reply is simulated.
+
+A human approves every refund, hold and booking before it happens. The MCP client asks the person at the keyboard. If nobody approves, nothing changes. Once a ticket is with a human, every refund, hold and booking on it is blocked.
+
+### Data and state
+
+- The tools read `Lisbon Stranded Guest Tickets (16 Nov 2026).csv` and read and update `Lisbon Open Listings Export (16 Nov 2026).csv` in the project folder. Only the `status` column of the listings file changes.
+- Holds, bookings, refunds, hand-off cases and every message sent to guests and hosts are kept in `state/incident_state.json`.
+- Environment variables override the defaults: `GTR_DATA_DIR`, `GTR_TICKETS_CSV`, `GTR_LISTINGS_CSV`, `GTR_STATE_DIR` and `GTR_CHECK_IN_SECONDS` (default `120`).
+
+### Claude credentials
+
+`issue_refund` calls Claude (`claude-opus-5-5`). Sign in once with `ant auth login`, or set `ANTHROPIC_API_KEY`. Without credentials, every refund goes to a human.
+
+### Trust and Safety desk
+
+```bash
+guest-human-desk list                                   # open cases and their check-ins
+guest-human-desk take HO-0001 --name "Ana Ribeiro"      # take a case: check-ins stop
+guest-human-desk close HO-0001 --note "Guest is safe at a hotel."
+```
+
+### Using the servers in Claude Code
+
+```bash
+claude mcp add guest-safety -- .venv/Scripts/guest-safety-tools
+claude mcp add guest-refund -- .venv/Scripts/guest-refund-tools
+claude mcp add guest-rebooking -- .venv/Scripts/guest-rebooking-tools
+```
+
+On macOS or Linux the commands are in `.venv/bin/`.
+
 ## Setup
 
 ```bash
@@ -39,6 +86,15 @@ pytest
 ## Layout
 
 ```
-src/guest_ticket_routing/   package code
-tests/                      pytest tests
+src/guest_ticket_routing/
+  tickets.py    the three ticket types
+  servers.py    one FastMCP server per ticket type, and which tools each one gets
+  tools.py      the six booking tools
+  approval.py   asking a human to approve a refund, hold or booking
+  intent.py     Claude reads the guest's message before any refund
+  safety.py     hand-off cases and the 2-minute check-ins
+  human.py      the Trust and Safety desk command
+  data.py       reading the tickets, reading and updating the listings file
+  state.py      holds, bookings, refunds, cases and messages
+tests/          pytest tests, with small copies of the incident files in tests/fixtures/
 ```

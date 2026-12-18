@@ -10,10 +10,20 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
 authors = [{ name = "Gabriela Padilla" }]
-dependencies = []
+dependencies = [
+    "fastmcp>=4.2,<5",
+    "anthropic>=2.22,<3",
+    "filelock>=3.12",
+]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
+
+[project.scripts]
+guest-safety-tools = "guest_ticket_routing.servers:run_safety"
+guest-refund-tools = "guest_ticket_routing.servers:run_refund"
+guest-rebooking-tools = "guest_ticket_routing.servers:run_rebooking"
+guest-human-desk = "guest_ticket_routing.human:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

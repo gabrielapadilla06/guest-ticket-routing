@@ -1,0 +1,11 @@
+listing_id,host_id,neighborhood,bedrooms,max_guests,title,nightly_price,available_from,available_to,status,instant_book,rating
+LST-100001,HOST-4101,Alfama,1,2,"Renovated 1BR near Tram 28, Alfama",95.00,2026-11-15,2026-11-25,available,True,4.70
+LST-100002,HOST-4102,Alfama,1,2,Alfama 1BR at the price ceiling,110.40,2026-11-16,2026-11-19,available,False,
+LST-100003,HOST-4103,Alfama,1,2,Alfama 1BR one cent over the ceiling,110.41,2026-11-16,2026-11-19,available,True,4.90
+LST-100004,HOST-4104,Graca,1,3,Graca 1BR with view,80.0,2026-11-14,2026-11-30,available,True,4.60
+LST-100005,HOST-4105,Baixa,1,2,Baixa 1BR opens too late,90.00,2026-11-17,2026-11-25,available,True,4.80
+LST-100006,HOST-4106,Alfama,1,1,Alfama single room,85.00,2026-11-15,2026-11-25,available,False,4.40
+LST-100007,HOST-4107,Alfama,1,2,Alfama 1BR already on hold,88.00,2026-11-15,2026-11-25,on_hold,True,4.75
+LST-100008,HOST-4108,Chiado,1,2,Chiado 1BR already booked,99.00,2026-11-15,2026-11-25,booked,True,4.85
+LST-100009,HOST-4109,Baixa,2,4,Baixa 2BR with lift,150.00,2026-11-15,2026-11-22,available,True,4.65
+LST-100010,HOST-4110,Graca,1,2,Graca 1BR closes too early,100.00,2026-11-16,2026-11-18,available,False,4.55

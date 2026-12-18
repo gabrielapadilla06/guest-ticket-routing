@@ -11,3 +11,6 @@ venv/
 htmlcov/
 .vscode/
 .idea/
+
+# Holds, bookings, refunds, hand-offs and messages written by the tools
+state/
