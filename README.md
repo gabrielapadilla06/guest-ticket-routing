@@ -27,6 +27,25 @@ There are three ticket types: **rebooking**, **refund** and **safety**. The rule
 
 Full rules: [specs/001-ticket-handling-rules/spec.md](specs/001-ticket-handling-rules/spec.md)
 
+## Tool description
+
+Each ticket type needs these tools:
+
+- **safety**: `handoff_to_safety_agent`
+- **refund**: `lookup_reservation`, `issue_refund`
+- **rebooking**: `lookup_reservation`, `search_open_listings`, `hold_booking`, `message_host`
+
+All six are built with FastMCP. `Lisbon Open Listings Export (16 Nov 2026).csv` is the Lisbon listings file: it contains every place where guests can rebook. `Lisbon Stranded Guest Tickets (16 Nov 2026).csv` contains the guests' tickets.
+
+The tools work as follows:
+
+- **`handoff_to_safety_agent`**: the call goes to a human, and the guest is kept in the loop with a check-in every 2 minutes.
+- **`lookup_reservation`**: finds the reservation the guest made before, with its price, location and number of guests, in `Lisbon Stranded Guest Tickets (16 Nov 2026).csv`.
+- **`issue_refund`**: decides whether a refund should be made, based on the information from `lookup_reservation` where needed. The guest's input must clearly state that they want a refund without giving another option, and must not include anything related to safety. The call goes to a human only if the AI is unsure about the guest's input. So if the guest mixes safety with a refund, or a rebooking with a refund, the call goes to a human: the AI proceeds with `handoff_to_safety_agent`, stating that it is unsure about the guest's input.
+- **`search_open_listings`**: looks for open options in the Lisbon open listings export.
+- **`hold_booking`**: changes the status of a potential booking in the Lisbon open listings export to `on_hold`.
+- **`message_host`**: sends the host a message to book or to confirm availability, then books and changes the booking's status to `booked`.
+
 ## Booking tools
 
 Each ticket type has its own MCP server (built with FastMCP), so each agent only sees its own tools:
