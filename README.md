@@ -78,6 +78,40 @@ The report is saved to `output/triage-report.json`:
 
 The report contains guest names and messages.
 
+## Triage chat
+
+```bash
+guest-triage-chat              # opens http://127.0.0.1:8765 in the browser
+```
+
+Paste a guest's message, or a whole ticket, and send it. On that first send, everything pasted goes straight to agent 1, including ticket and reservation numbers such as `LIS-TKT-0075` and `RES-2026-10075`. The window opens a ticket from the paste:
+
+- **A ticket row** (CSV, with or without its header) or `field: value` lines become the ticket, with their own ticket and reservation numbers.
+- **A message that names a ticket or reservation from the incident file** uses that reservation.
+- **Anything else** becomes a ticket with only the message (`CHAT-0001` when it has no ticket number). Agent 1 still triages it and a safety hand-off still works. Agents 2 and 3 need a reservation, so they do not start.
+
+Each time an agent finishes, the window shows its reply, its tool calls and its outcome. A last card sums up the outcome of the ticket. When the paste has an `expected_outcome`, the card also says whether agent 1's outcome matches it.
+
+- **`expected_outcome` is left out of what agent 1 sees,** so the window can check agent 1 against it.
+- **A ticket number already used in the window gets its own conversation,** for example `LIS-TKT-0001-2`.
+- **Your files do not change.** Like `guest-triage`, the chat works on copies of the incident files. Everything done in it is lost when you stop it.
+- **No human approves in the window,** so every refund, hold and booking waits for a human.
+- **The window only answers requests from this computer.** It is a test window, not a site for guests.
+
+### Example
+
+A new ticket, `LIS-TKT-0075`, with no reservation details. The guest asked only for a refund, but she is alone outside a locked building at night, her phone is on 9%, and a man keeps walking past and watching her. Agent 1 sends the ticket to agent 4, which hands it to a human and keeps the guest in the loop with a few questions.
+
+![The chat window: agent 1 routes LIS-TKT-0075 to agent 4, which hands it to a human](docs/images/chat-window.png)
+
+Agent 1's tool calls. `lookup_reservation` finds no reservation details for this new ticket. `route_ticket` then sends it to agent 4 with two safety signals, `nowhere_safe_to_wait` and `stated_fear_of_person`.
+
+![Agent 1's tool calls: lookup_reservation, then route_ticket to agent 4](docs/images/chat-agent-1-tool-calls.png)
+
+Agent 4's tool call. `handoff_to_safety_agent` opens case `HO-0001` for a Trust and Safety agent.
+
+![Agent 4's tool call: handoff_to_safety_agent opens case HO-0001](docs/images/chat-agent-4-tool-calls.png)
+
 ## Booking tools
 
 Each agent has its own MCP server (built with FastMCP), so it only sees its own tools:
@@ -168,6 +202,8 @@ pytest
 src/guest_ticket_routing/
   tickets.py    the three ticket types
   pipeline.py   the guest-triage command: every ticket through the four agents, and the report
+  chat.py       the guest-triage-chat command: the chat window's server
+  chat_page.html  the chat window
   agents.py     the four agents, their prompts, and the loop that runs them
   openrouter.py calling the model on OpenRouter
   servers.py    one FastMCP server per agent, and which tools each one gets

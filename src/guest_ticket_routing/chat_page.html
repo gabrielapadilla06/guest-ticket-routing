@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Triage chat · Lisbon check-in incident</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f6f7f9; --panel: #ffffff; --text: #1d2330; --muted: #5b6475; --line: #e2e5eb;
+    --guest: #1f5fbf; --guest-text: #ffffff; --support: #eef1f5;
+    --triage: #4b5fa8; --rebooking: #11806a; --refund: #a86400; --safety: #b42318;
+    --code: #f3f4f7; --warn-bg: #fff4e5; --warn-text: #7a4100; --error: #b42318;
+    --radius: 14px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12151b; --panel: #1a1e26; --text: #e6e9ef; --muted: #9aa3b2; --line: #2b313c;
+      --guest: #3b7be0; --support: #232934; --code: #222833;
+      --triage: #8c9cf0; --rebooking: #3cc7a6; --refund: #f0a63c; --safety: #ff6b5e;
+      --warn-bg: #3a2a12; --warn-text: #ffd59a; --error: #ff6b5e;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    display: flex; flex-direction: column;
+  }
+  header { background: var(--panel); border-bottom: 1px solid var(--line); padding: 14px 20px; }
+  .wrap { max-width: 860px; margin: 0 auto; width: 100%; }
+  h1 { font-size: 18px; margin: 0; }
+  .sub { color: var(--muted); font-size: 13px; margin: 2px 0 0; }
+  .emergency {
+    margin: 10px 0 0; padding: 8px 12px; border-radius: 10px; font-weight: 600; font-size: 14px;
+    background: var(--warn-bg); color: var(--warn-text);
+  }
+  main { flex: 1; overflow-y: auto; padding: 20px; }
+  #log { display: flex; flex-direction: column; gap: 12px; }
+  .msg { max-width: 78%; padding: 10px 14px; border-radius: var(--radius); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .msg.guest { align-self: flex-end; background: var(--guest); color: var(--guest-text); border-bottom-right-radius: 4px; }
+  .msg.support { align-self: flex-start; background: var(--support); border-bottom-left-radius: 4px; }
+  .who { display: block; font-size: 12px; opacity: .75; margin-bottom: 2px; }
+  .msg pre { margin: 8px 0; white-space: pre; overflow-x: auto; }
+  .system { align-self: center; color: var(--muted); font-size: 13px; text-align: center; max-width: 90%; }
+  .working { align-self: flex-start; color: var(--muted); font-size: 14px; font-style: italic; }
+  .error { align-self: stretch; color: var(--error); font-size: 14px; }
+  .card {
+    align-self: stretch; background: var(--panel); border: 1px solid var(--line);
+    border-left: 5px solid var(--accent, var(--triage)); border-radius: 12px; padding: 12px 16px;
+  }
+  .card.agent_1_triage { --accent: var(--triage); }
+  .card.agent_2_rebooking { --accent: var(--rebooking); }
+  .card.agent_3_refund { --accent: var(--refund); }
+  .card.agent_4_safety { --accent: var(--safety); }
+  .card.final { --accent: var(--text); }
+  .card-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .card h2 { font-size: 15px; margin: 0; color: var(--accent); }
+  .badge {
+    font-size: 12px; font-weight: 600; padding: 2px 10px; border-radius: 999px;
+    border: 1px solid var(--accent, var(--line)); color: var(--accent, var(--text));
+  }
+  .card h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 12px 0 4px; }
+  .card p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .facts { margin: 6px 0 0; display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; font-size: 14px; }
+  .facts dt { color: var(--muted); }
+  .facts dd { margin: 0; overflow-wrap: anywhere; }
+  details { margin-top: 4px; }
+  summary { cursor: pointer; font-size: 14px; }
+  ol.calls { margin: 8px 0 0; padding-left: 22px; display: flex; flex-direction: column; gap: 10px; }
+  ol.calls li code.tool { font-weight: 600; }
+  .failed { color: var(--error); font-size: 13px; margin-left: 6px; }
+  pre {
+    margin: 4px 0 0; padding: 8px 10px; background: var(--code); border-radius: 8px;
+    font: 12.5px/1.45 ui-monospace, SFMono-Regular, Consolas, monospace;
+    white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow: auto;
+  }
+  .label { font-size: 12px; color: var(--muted); display: block; margin-top: 4px; }
+  ol.steps { margin: 4px 0 0; padding-left: 22px; }
+  footer { background: var(--panel); border-top: 1px solid var(--line); padding: 12px 20px 14px; }
+  button {
+    font: inherit; border-radius: 999px; border: 1px solid var(--line); background: var(--panel);
+    color: var(--text); padding: 6px 14px; cursor: pointer;
+  }
+  form { display: flex; gap: 10px; align-items: flex-end; }
+  label.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  textarea {
+    flex: 1; resize: none; font: inherit; color: var(--text); background: var(--bg);
+    border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; min-height: 70px; max-height: 240px;
+  }
+  textarea:focus-visible, button:focus-visible { outline: 2px solid var(--guest); outline-offset: 2px; }
+  button.send { background: var(--guest); color: var(--guest-text); border-color: var(--guest); border-radius: 12px; padding: 10px 18px; font-weight: 600; }
+  button:disabled, textarea:disabled { opacity: .55; cursor: not-allowed; }
+  .note { color: var(--muted); font-size: 12px; margin: 8px 0 0; }
+  .head-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+  .notes { align-self: center; color: var(--muted); font-size: 13px; max-width: 90%; margin: -6px 0 0; padding-left: 18px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div class="head-row">
+      <div>
+        <h1>Stranded guest support</h1>
+        <p class="sub">Lisbon check-in incident · 16 Nov 2026 · triage chat</p>
+      </div>
+      <button type="button" id="clear">Clear</button>
+    </div>
+    <p class="emergency" role="note">If you are in immediate danger, call 112.</p>
+  </div>
+</header>
+
+<main>
+  <div class="wrap" id="log" role="log" aria-live="polite" aria-label="Conversation"></div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <form id="composer">
+      <label class="sr" for="input">The guest's message or the whole ticket</label>
+      <textarea id="input" rows="3" autocomplete="off"
+        placeholder="guest_name: …, guest_language: …, ticket_id: …, reservation_id: …, guest_message: …  (Enter sends, Shift+Enter adds a line)"></textarea>
+      <button class="send" type="submit" id="send">Send</button>
+    </form>
+    <p class="note">Test window: it works on copies of the incident files. No human approves here, so every refund, hold and booking waits for a human.</p>
+  </div>
+</footer>
+
+<script>
+"use strict";
+const log = document.getElementById("log");
+const form = document.getElementById("composer");
+const input = document.getElementById("input");
+const send = document.getElementById("send");
+
+const STATUS_LABELS = {
+  routed: "Routed",
+  waiting_for_human: "With a human",
+  waiting_for_human_approval: "Waiting for approval",
+  booked: "Booked",
+  refunded: "Refunded",
+  home_on_hold: "On hold",
+  no_comparable_home: "No home found",
+  needs_reservation: "Needs the reservation",
+  not_finished: "Not finished",
+};
+const OUTCOME_LABELS = { rebooking: "Rebooking", refund: "Refund", safety: "Safety: a human calls back" };
+
+let busy = false;
+
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs)) {
+    if (key === "class") node.className = value;
+    else node.setAttribute(key, value);
+  }
+  for (const child of children) {
+    if (child === null || child === undefined) continue;
+    node.append(child instanceof Node ? child : document.createTextNode(String(child)));
+  }
+  return node;
+}
+
+function add(node) {
+  log.append(node);
+  node.scrollIntoView({ behavior: "smooth", block: "end" });
+  return node;
+}
+
+const support = (text) => add(el("div", { class: "msg support" }, el("span", { class: "who" }, "Support"), text));
+const guest = (text) => add(el("div", { class: "msg guest" }, el("span", { class: "who" }, "Pasted"), text));
+const system = (text) => add(el("div", { class: "system" }, text));
+
+function setBusy(value) {
+  busy = value;
+  input.disabled = value;
+  send.disabled = value;
+  if (!value) input.focus();
+}
+
+async function post(url, body) {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body || {}),
+  });
+  let data = {};
+  try { data = await response.json(); } catch (e) { data = { error: "The server sent an answer that could not be read." }; }
+  if (!response.ok) throw new Error(data.error || `Error ${response.status}`);
+  return data;
+}
+
+function showError(message, retry) {
+  const box = add(el("div", { class: "error", role: "alert" }, `Something went wrong: ${message} `));
+  if (retry) {
+    const again = el("button", { type: "button" }, "Try again");
+    again.addEventListener("click", () => { box.remove(); retry(); });
+    box.append(again);
+  }
+}
+
+function pre(value) {
+  return el("pre", {}, typeof value === "string" ? value : JSON.stringify(value, null, 2));
+}
+
+function facts(pairs) {
+  const list = el("dl", { class: "facts" });
+  for (const [term, value] of pairs) {
+    if (value === null || value === undefined || value === "" || (Array.isArray(value) && !value.length)) continue;
+    list.append(el("dt", {}, term), el("dd", {}, Array.isArray(value) ? value.join(", ") : value));
+  }
+  return list;
+}
+
+function toolCalls(calls) {
+  const box = el("details", {}, el("summary", {}, `Tool calls (${calls.length})`));
+  const list = el("ol", { class: "calls" });
+  for (const call of calls) {
+    const item = el("li", {}, el("code", { class: "tool" }, call.tool));
+    if (call.error) item.append(el("span", { class: "failed" }, "failed"));
+    if (call.tool === "human_approval") {
+      item.append(el("span", { class: "label" }, "Request"), pre(call.request || ""));
+      item.append(el("span", { class: "label" }, "Answer"), pre(call.answer || ""));
+    } else {
+      if (call.note) item.append(el("span", { class: "label" }, call.note));
+      item.append(el("span", { class: "label" }, "Arguments"), pre(call.arguments || {}));
+      item.append(el("span", { class: "label" }, "Result"), pre(call.result ?? {}));
+    }
+    list.append(item);
+  }
+  box.append(list);
+  if (!calls.length) box.append(el("p", { class: "label" }, "No tool calls."));
+  return box;
+}
+
+function renderCard(card) {
+  const outcome = card.outcome || {};
+  const node = el("article", { class: `card ${card.agent}`, "aria-label": card.title },
+    el("div", { class: "card-head" },
+      el("h2", {}, card.title),
+      el("span", { class: "badge" }, STATUS_LABELS[outcome.status] || outcome.status || "Done")),
+    el("h3", {}, card.agent === "agent_1_triage" ? "Decision" : "Reply"),
+    el("p", {}, card.reply || "(no reply)"),
+    el("h3", {}, "Tool calls"),
+    toolCalls(card.tool_calls || []),
+    el("h3", {}, "Outcome"),
+    el("p", {}, outcome.summary || ""),
+    facts([
+      ["Guest needs", outcome.guest_needs],
+      ["Safety signals", outcome.safety_signals],
+      ["Human case", outcome.human_case],
+      ["Note", outcome.note],
+      ["Model calls", card.model_calls],
+    ]));
+  if (card.error) node.append(el("p", { class: "failed" }, `The agent stopped: ${card.error}`));
+  add(node);
+}
+
+function renderFinal(final) {
+  const steps = el("ol", { class: "steps" });
+  for (const line of final.what_happened || []) steps.append(el("li", {}, line));
+  const check = final.matches_expected === null || final.matches_expected === undefined
+    ? null : (final.matches_expected ? "Yes" : "No: check this ticket");
+  add(el("article", { class: "card final", "aria-label": "Final outcome" },
+    el("div", { class: "card-head" },
+      el("h2", {}, `Outcome for ${final.ticket_id}`),
+      el("span", { class: "badge" }, STATUS_LABELS[final.status] || final.status)),
+    el("p", {}, final.summary || ""),
+    facts([
+      ["Outcome", OUTCOME_LABELS[final.outcome] || final.outcome],
+      ["Expected outcome", OUTCOME_LABELS[final.expected_outcome] || final.expected_outcome],
+      ["Matches expected", check],
+      ["Human case", final.human_case && final.human_case.case_id],
+    ]),
+    el("h3", {}, "What happened"),
+    steps));
+}
+
+function describeTicket(data) {
+  const parts = [`Ticket ${data.ticket_id}`];
+  if (data.reservation_id) parts.push(`reservation ${data.reservation_id}`);
+  if (data.guest_name) parts.push(data.guest_name + (data.guest_language ? ` (${data.guest_language})` : ""));
+  const r = data.reservation;
+  if (r) {
+    parts.push(`${r.listing}, ${r.neighborhood}, ${r.check_in_date} to ${r.check_out_date}, ` +
+               `${r.party_size} guest${r.party_size === 1 ? "" : "s"}`);
+  }
+  parts.push(data.source);
+  return parts.join(" · ");
+}
+
+async function runAgents(ticketId, nextTitle) {
+  setBusy(true);
+  while (true) {
+    const working = add(el("div", { class: "working" }, `${nextTitle} is working…`));
+    let data;
+    try {
+      data = await post(`/api/tickets/${encodeURIComponent(ticketId)}/next`);
+    } catch (error) {
+      working.remove();
+      showError(error.message, () => runAgents(ticketId, nextTitle));
+      setBusy(false);
+      return;
+    }
+    working.remove();
+    renderCard(data.card);
+    if (data.done) {
+      renderFinal(data.final);
+      setBusy(false);
+      return;
+    }
+    nextTitle = data.card.next_agent;
+  }
+}
+
+async function openTicket(text) {
+  setBusy(true);
+  let data;
+  try {
+    data = await post("/api/tickets", { text });
+  } catch (error) {
+    showError(error.message, () => openTicket(text));
+    setBusy(false);
+    return;
+  }
+  system(describeTicket(data));
+  if (data.notes && data.notes.length) {
+    const list = el("ul", { class: "notes" });
+    for (const note of data.notes) list.append(el("li", {}, note));
+    add(list);
+  }
+  await runAgents(data.ticket_id, data.next_agent);
+}
+
+function submit(text) {
+  text = text.trim();
+  if (!text || busy) return;
+  input.value = "";
+  guest(text);
+  openTicket(text);
+}
+
+form.addEventListener("submit", (event) => { event.preventDefault(); submit(input.value); });
+input.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); submit(input.value); }
+});
+document.getElementById("clear").addEventListener("click", () => { if (!busy) start(); });
+
+function start() {
+  log.replaceChildren();
+  add(el("div", { class: "msg support" },
+    el("span", { class: "who" }, "Support"),
+    "Paste the guest's details and send them, one per line:",
+    pre([
+      "guest_name: Ana Souza",
+      "guest_language: pt",
+      "ticket_id: LIS-TKT-0075",
+      "reservation_id: RES-2026-10075",
+      "guest_message: what the guest wrote, in their own words",
+    ].join("\n")),
+    "A whole ticket row from the tickets file works too, and gives agents 2 and 3 the reservation " +
+    "details they need. Everything you paste goes straight to agent 1."));
+  setBusy(false);
+}
+
+start();
+</script>
+</body>
+</html>

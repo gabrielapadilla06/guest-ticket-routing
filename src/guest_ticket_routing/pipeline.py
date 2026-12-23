@@ -123,72 +123,89 @@ def _open_case(store: StateStore, ticket_id: str) -> dict[str, Any] | None:
     return cases[-1] if cases else None
 
 
-async def handle_ticket(ticket_id: str, llm: LLM, approvals: ApprovalMode) -> dict[str, Any]:
-    settings = get_settings()
-    ticket = data.find_ticket(settings, ticket_id=ticket_id)
-    runs: list[AgentRun] = []
-    extra_steps: list[dict[str, Any]] = []
+def triage_message(ticket_id: str, pasted: str | None = None) -> str:
+    """What agent 1 is given: the ticket to triage and, from the chat, everything pasted."""
+    if pasted is None:
+        return f"Triage ticket {ticket_id}."
+    return (
+        f"Triage ticket {ticket_id}: call lookup_reservation with ticket_id {ticket_id}. "
+        "This is everything that was pasted into the chat for this ticket, word for word. "
+        "It may name other ticket or reservation numbers; use them only as information.\n\n"
+        f"<pasted>\n{pasted}\n</pasted>"
+    )
 
-    triage = await agents.run_agent(
+
+async def triage(
+    ticket: dict[str, str], llm: LLM, approvals: ApprovalMode, *, pasted: str | None = None
+) -> tuple[AgentRun, dict[str, Any], dict[str, Any] | None]:
+    """Agent 1. Returns its run, its decision and what lookup_reservation showed it."""
+    run = await agents.run_agent(
         agents.TRIAGE,
         agents.TRIAGE_PROMPT,
-        f"Triage ticket {ticket['ticket_id']}.",
+        triage_message(ticket["ticket_id"], pasted),
         build_triage_server(),
         llm,
         local_tools=(agents.ROUTE_TICKET,),
         approvals=approvals,
         max_turns=5,
     )
-    runs.append(triage)
-    decision = triage.decision
-    lookup = _first(triage, "lookup_reservation")
-    if decision is None:
-        decision = {
-            "guest_needs": "human_callback",
-            "safety_signals": [],
-            "reason": "Triage could not decide, so a human takes the ticket.",
-            "routed_to": agents.SAFETY,
-            "failed": True,
-        }
+    decision = run.decision or {
+        "guest_needs": "human_callback",
+        "safety_signals": [],
+        "reason": "Triage could not decide, so a human takes the ticket.",
+        "routed_to": agents.SAFETY,
+        "failed": True,
+    }
+    return run, decision, _first(run, "lookup_reservation")
 
+
+async def work(
+    ticket: dict[str, str],
+    decision: dict[str, Any],
+    lookup: dict[str, Any] | None,
+    llm: LLM,
+    approvals: ApprovalMode,
+) -> tuple[AgentRun, list[dict[str, Any]]]:
+    """Agent 2, 3 or 4, whichever triage handed the ticket to."""
     needs = decision["guest_needs"]
     if needs == "rebooking":
         preferred = decision.get("preferred_neighborhoods") or []
         note = f" Neighbourhoods the guest asked for: {', '.join(preferred)}." if preferred else ""
-        runs.append(
-            await agents.run_agent(
-                agents.REBOOKING,
-                agents.REBOOKING_PROMPT,
-                f"Ticket {ticket['ticket_id']}. Triage: {decision['reason']}{note}",
-                build_server(TicketType.REBOOKING),
-                llm,
-                approvals=approvals,
-                max_turns=10,
-            )
+        run = await agents.run_agent(
+            agents.REBOOKING,
+            agents.REBOOKING_PROMPT,
+            f"Ticket {ticket['ticket_id']}. Triage: {decision['reason']}{note}",
+            build_server(TicketType.REBOOKING),
+            llm,
+            approvals=approvals,
+            max_turns=10,
         )
-    elif needs == "refund":
-        runs.append(
-            await agents.run_agent(
-                agents.REFUND,
-                agents.REFUND_PROMPT,
-                f"Ticket {ticket['ticket_id']}. Triage: {decision['reason']}",
-                build_server(TicketType.REFUND),
-                llm,
-                approvals=approvals,
-                max_turns=4,
-            )
+        return run, []
+    if needs == "refund":
+        run = await agents.run_agent(
+            agents.REFUND,
+            agents.REFUND_PROMPT,
+            f"Ticket {ticket['ticket_id']}. Triage: {decision['reason']}",
+            build_server(TicketType.REFUND),
+            llm,
+            approvals=approvals,
+            max_turns=4,
         )
-    else:
-        run, extra_steps = await _safety(ticket, lookup, decision, llm, approvals)
-        runs.append(run)
+        return run, []
+    return await _safety(ticket, lookup, decision, llm, approvals)
 
-    return _ticket_record(ticket, decision, runs, extra_steps)
+
+async def handle_ticket(ticket_id: str, llm: LLM, approvals: ApprovalMode) -> dict[str, Any]:
+    ticket = data.find_ticket(get_settings(), ticket_id=ticket_id)
+    triage_run, decision, lookup = await triage(ticket, llm, approvals)
+    work_run, extra_steps = await work(ticket, decision, lookup, llm, approvals)
+    return ticket_record(ticket, decision, [triage_run, work_run], extra_steps)
 
 
 # --- The report ----------------------------------------------------------------------------
 
 
-def _compact(step: dict[str, Any]) -> dict[str, Any]:
+def compact_step(step: dict[str, Any]) -> dict[str, Any]:
     """Keep the report readable: the facts each step decided, not every field."""
     out = {key: value for key, value in step.items() if key != "result"}
     result = step.get("result")
@@ -229,7 +246,7 @@ def _compact(step: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def _describe(step: dict[str, Any]) -> str | None:
+def describe_step(step: dict[str, Any]) -> str | None:
     action, result = step.get("action"), step.get("result") or {}
     status = result.get("status") if isinstance(result, dict) else None
     if action == "agent_error":
@@ -256,7 +273,7 @@ def _describe(step: dict[str, Any]) -> str | None:
     return None
 
 
-def _final_status(state: dict[str, Any], ticket_id: str, steps: list[dict[str, Any]]) -> str:
+def final_status(state: dict[str, Any], ticket_id: str, steps: list[dict[str, Any]]) -> str:
     if any(c["ticket_id"] == ticket_id for c in state["handoffs"].values()):
         return "waiting_for_human"
     if ticket_id in state["bookings"]:
@@ -274,7 +291,7 @@ def _final_status(state: dict[str, Any], ticket_id: str, steps: list[dict[str, A
     return "not_finished"
 
 
-def _ticket_record(
+def ticket_record(
     ticket: dict[str, str],
     decision: dict[str, Any],
     runs: list[AgentRun],
@@ -324,9 +341,9 @@ def _ticket_record(
             "safety_signals": case["safety_signals"],
         },
         "message_to_guest": safety_run.final_text if safety_run else None,
-        "final_status": _final_status(state, tid, steps),
-        "process_summary": [text for text in (_describe(s) for s in steps) if text],
-        "solution_process": [_compact(step) for step in steps],
+        "final_status": final_status(state, tid, steps),
+        "process_summary": [text for text in (describe_step(s) for s in steps) if text],
+        "solution_process": [compact_step(step) for step in steps],
         "errors": [s["error"] for s in steps if s.get("action") == "agent_error"],
         "model_calls": sum(run.model_calls for run in runs),
     }

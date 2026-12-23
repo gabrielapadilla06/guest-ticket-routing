@@ -39,6 +39,18 @@ def _ticket(ticket_id: str | None = None, reservation_id: str | None = None) -> 
         raise ToolError(str(exc)) from exc
 
 
+def _booking_ticket(ticket_id: str) -> dict[str, str]:
+    """A ticket that money or a booking can move on: it must have its reservation details."""
+    ticket = _ticket(ticket_id)
+    if not data.has_reservation(ticket):
+        raise ToolError(
+            f"Ticket {ticket['ticket_id']} has no reservation details (dates, guests, price), "
+            "so nothing can be refunded, searched, held or booked on it. A human must find "
+            "the reservation first."
+        )
+    return ticket
+
+
 def _listing(listing_id: str) -> dict[str, str]:
     try:
         return data.find_listing(get_settings(), listing_id)
@@ -143,7 +155,7 @@ async def issue_refund(
     rebooking mixed with a refund, goes to a human instead. A human approves
     every refund. It is never more than the total paid, and it closes the stay.
     """
-    ticket = _ticket(ticket_id)
+    ticket = _booking_ticket(ticket_id)
     tid = ticket["ticket_id"]
     store = _store()
 
@@ -258,7 +270,7 @@ async def search_open_listings(
     120% of the original nightly price. The guest's preferred neighbourhoods come
     first, then the original one, then the rest, cheapest first within each.
     """
-    ticket = _ticket(ticket_id)
+    ticket = _booking_ticket(ticket_id)
     listings = data.load_listings(get_settings().listings_csv)
     known = {listing["neighborhood"].lower(): listing["neighborhood"] for listing in listings}
     preferred = [known[name.strip().lower()] for name in preferred_neighborhoods if name.strip().lower() in known]
@@ -293,7 +305,7 @@ async def hold_booking(ticket_id: TicketId, listing_id: ListingId, ctx: Context)
     holds one home at a time, so holding a new one releases the old hold. Then use
     message_host to book it.
     """
-    ticket = _ticket(ticket_id)
+    ticket = _booking_ticket(ticket_id)
     tid = ticket["ticket_id"]
     listing = _listing(listing_id)
     lid = listing["listing_id"]
@@ -369,7 +381,7 @@ async def message_host(
     """
     if not message.strip():
         raise ToolError("Write the message for the host.")
-    ticket = _ticket(ticket_id)
+    ticket = _booking_ticket(ticket_id)
     tid = ticket["ticket_id"]
     listing = _listing(listing_id)
     lid = listing["listing_id"]

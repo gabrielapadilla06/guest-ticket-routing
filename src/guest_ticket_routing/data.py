@@ -88,9 +88,29 @@ def nights(ticket: dict[str, str]) -> int:
     return (check_out - check_in).days
 
 
+def has_reservation(ticket: dict[str, str]) -> bool:
+    """Whether the ticket has the reservation details the booking tools need. A
+    ticket pasted into the chat may only have IDs and a message."""
+    try:
+        int(ticket["bedrooms"])
+        int(ticket["party_size"])
+        nights(ticket)
+        Decimal(ticket["nightly_price"])
+        Decimal(ticket["total_paid"])
+    except (KeyError, ValueError, ArithmeticError):
+        return False
+    return True
+
+
 def reservation_view(ticket: dict[str, str]) -> dict[str, Any]:
     """The original reservation as the tools report it."""
-    view: dict[str, Any] = {field: ticket[field] for field in RESERVATION_FIELDS}
+    view: dict[str, Any] = {field: ticket.get(field, "") for field in RESERVATION_FIELDS}
+    if not has_reservation(ticket):
+        for field in ("bedrooms", "party_size", "nights", "nightly_price", "total_paid",
+                      "price_ceiling_per_night"):
+            view[field] = None
+        view["reservation_details_missing"] = True
+        return view
     view["bedrooms"] = int(ticket["bedrooms"])
     view["party_size"] = int(ticket["party_size"])
     view["nights"] = nights(ticket)
