@@ -1,7 +1,7 @@
 import pytest
 from fastmcp.exceptions import ToolError
 
-from conftest import MODES, Human, call, reading, use_reader
+from conftest import MODES, TRIAGE, Human, call, reading, use_reader
 from guest_ticket_routing.tickets import TicketType
 
 REBOOKING, REFUND, SAFETY = TicketType.REBOOKING, TicketType.REFUND, TicketType.SAFETY
@@ -11,15 +11,21 @@ REBOOKING, REFUND, SAFETY = TicketType.REBOOKING, TicketType.REFUND, TicketType.
 
 
 def test_lookup_returns_price_location_and_guests(incident):
-    res = call(REFUND, "lookup_reservation", {"ticket_id": "LIS-TKT-0001"})
+    res = call(TRIAGE, "lookup_reservation", {"ticket_id": "LIS-TKT-0001"})
     assert res["nightly_price"] == "92.00"
     assert res["total_paid"] == "276.00"
     assert res["neighborhood"] == "Alfama"
     assert res["party_size"] == 2
     assert res["nights"] == 3
     assert res["price_ceiling_per_night"] == "110.40"
-    assert "guest_message" not in res and "expected_outcome" not in res
     assert res["case"] == {"hold": None, "booking": None, "refund": None, "open_handoff": None}
+
+
+def test_lookup_shows_the_request_and_message_but_never_the_expected_outcome(incident):
+    res = call(TRIAGE, "lookup_reservation", {"ticket_id": "LIS-TKT-0015"})
+    assert res["guest_requested"] == "callback"
+    assert "I am 16" in res["guest_message"]
+    assert "expected_outcome" not in res
 
 
 def test_lookup_by_reservation_id(incident):
@@ -29,7 +35,7 @@ def test_lookup_by_reservation_id(incident):
 
 def test_lookup_unknown_ticket(incident):
     with pytest.raises(ToolError, match="No ticket"):
-        call(REFUND, "lookup_reservation", {"ticket_id": "LIS-TKT-9999"})
+        call(TRIAGE, "lookup_reservation", {"ticket_id": "LIS-TKT-9999"})
 
 
 # --- search_open_listings ---------------------------------------------------------------
@@ -167,7 +173,7 @@ def test_clear_refund_is_issued_after_human_approves(incident, mode):
     assert refund["status"] == "refunded"
     assert refund["refund"]["amount_eur"] == "168.00"
     assert len(human.asked) == 1 and "EUR 168.00" in human.asked[0]
-    # Claude reads the message once, even when the tool is called twice (2026-07-28).
+    # The model reads the message once, even when the tool is called twice (2026-07-28).
     assert len(reader.calls) == 1
     assert "drive back tonight" in reader.calls[0][0]
 

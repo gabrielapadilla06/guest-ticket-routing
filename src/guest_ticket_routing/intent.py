@@ -1,9 +1,10 @@
-"""Claude reads what the guest wrote before any refund.
+"""The model reads what the guest wrote before any refund.
 
 `issue_refund` only goes ahead when the guest clearly asks for their money back,
 offers no other option, and describes nothing related to safety. Anything else,
 including any doubt or any failure to read the message, counts as unsure and
-sends the ticket to a human.
+sends the ticket to a human. The model is Qwen through OpenRouter (see
+`openrouter.py`).
 """
 
 from __future__ import annotations
@@ -11,10 +12,17 @@ from __future__ import annotations
 import json
 from typing import Literal, Protocol
 
-import anthropic
 from pydantic import BaseModel, ValidationError
 
-MODEL = "claude-opus-5-5"
+from .openrouter import OpenRouterClient, OpenRouterError
+
+SAFETY_SIGNALS = (
+    "injury_or_medical_need",
+    "threat_or_violence",
+    "nowhere_safe_to_wait",
+    "unaccompanied_minor",
+    "stated_fear_of_person",
+)
 
 SafetySignal = Literal[
     "injury_or_medical_need",
@@ -93,16 +101,7 @@ OUTPUT_SCHEMA = {
         "safety_concern": {"type": "boolean"},
         "safety_signals": {
             "type": "array",
-            "items": {
-                "type": "string",
-                "enum": [
-                    "injury_or_medical_need",
-                    "threat_or_violence",
-                    "nowhere_safe_to_wait",
-                    "unaccompanied_minor",
-                    "stated_fear_of_person",
-                ],
-            },
+            "items": {"type": "string", "enum": list(SAFETY_SIGNALS)},
         },
         "unsure": {"type": "boolean"},
         "explanation": {"type": "string"},
@@ -130,58 +129,58 @@ def _user_content(guest_messages: list[str]) -> str:
     return f"Everything the guest has written so far, oldest first:\n\n{blocks}"
 
 
-class ClaudeIntentReader:
-    """Reads the guest's messages with Claude and returns a validated RefundIntent."""
+RESPONSE_FORMAT = {
+    "type": "json_schema",
+    "json_schema": {"name": "refund_intent", "strict": True, "schema": OUTPUT_SCHEMA},
+}
 
-    def __init__(self, client: anthropic.AsyncAnthropic | None = None) -> None:
+
+def parse_json_object(text: str) -> dict:
+    """The JSON object in a model answer, allowing for a ```json fence around it."""
+    text = text.strip()
+    if text.startswith("```"):
+        text = text.split("\n", 1)[1] if "\n" in text else ""
+        text = text.rsplit("```", 1)[0]
+    value = json.loads(text)
+    if not isinstance(value, dict):
+        raise ValueError("not a JSON object")
+    return value
+
+
+class ModelIntentReader:
+    """Reads the guest's messages with the OpenRouter model and returns a validated RefundIntent."""
+
+    def __init__(self, client: OpenRouterClient | None = None) -> None:
         self._client = client
 
-    def _get_client(self) -> anthropic.AsyncAnthropic:
+    def _get_client(self) -> OpenRouterClient:
         if self._client is None:
-            self._client = anthropic.AsyncAnthropic()
+            self._client = OpenRouterClient()
         return self._client
 
     async def read(self, guest_messages: list[str]) -> RefundIntent:
         try:
-            response = await self._get_client().beta.messages.create(
-                model=MODEL,
-                max_tokens=4096,
-                system=SYSTEM_PROMPT,
-                messages=[{"role": "user", "content": _user_content(guest_messages)}],
-                output_config={
-                    "effort": "medium",
-                    "format": {"type": "json_schema", "schema": OUTPUT_SCHEMA},
-                },
-                betas=["server-side-fallback-2026-07-01"],
-                fallbacks="default",
+            reply = await self._get_client().chat(
+                [
+                    {"role": "system", "content": SYSTEM_PROMPT},
+                    {"role": "user", "content": _user_content(guest_messages)},
+                ],
+                response_format=RESPONSE_FORMAT,
             )
-        except anthropic.AuthenticationError:
-            return RefundIntent.could_not_read("no valid Anthropic credentials")
-        except anthropic.RateLimitError:
-            return RefundIntent.could_not_read("the Claude API is rate limited")
-        except anthropic.APIStatusError as exc:
-            return RefundIntent.could_not_read(f"Claude API error {exc.status_code}")
-        except anthropic.APIConnectionError:
-            return RefundIntent.could_not_read("could not reach the Claude API")
-        except anthropic.AnthropicError as exc:
-            return RefundIntent.could_not_read(type(exc).__name__)
-        except TypeError as exc:
-            # The SDK raises a plain TypeError when no credentials are set at all.
-            if "authentication" in str(exc).lower():
-                return RefundIntent.could_not_read("no Anthropic credentials are set")
-            raise
+        except OpenRouterError as exc:
+            return RefundIntent.could_not_read(str(exc))
 
-        if response.stop_reason == "refusal":
-            return RefundIntent.could_not_read("Claude declined to read it")
-        if response.stop_reason == "max_tokens":
-            return RefundIntent.could_not_read("Claude's answer was cut off")
-        text = next((b.text for b in response.content if b.type == "text"), None)
-        if text is None:
-            return RefundIntent.could_not_read("Claude returned no answer")
+        if reply.finish_reason == "length":
+            return RefundIntent.could_not_read("the model's answer was cut off")
+        if reply.finish_reason == "content_filter" or reply.message.get("refusal"):
+            return RefundIntent.could_not_read("the model declined to read it")
+        text = reply.message.get("content")
+        if not text or not text.strip():
+            return RefundIntent.could_not_read("the model returned no answer")
         try:
-            return RefundIntent.model_validate(json.loads(text))
-        except (json.JSONDecodeError, ValidationError):
-            return RefundIntent.could_not_read("Claude's answer was not valid")
+            return RefundIntent.model_validate(parse_json_object(text))
+        except (ValueError, ValidationError):
+            return RefundIntent.could_not_read("the model's answer was not valid")
 
 
 _reader: IntentReader | None = None
@@ -190,11 +189,11 @@ _reader: IntentReader | None = None
 def get_reader() -> IntentReader:
     global _reader
     if _reader is None:
-        _reader = ClaudeIntentReader()
+        _reader = ModelIntentReader()
     return _reader
 
 
 def set_reader(reader: IntentReader | None) -> None:
-    """Swap the reader, for example in tests. None restores the Claude reader."""
+    """Swap the reader, for example in tests. None restores the model reader."""
     global _reader
     _reader = reader

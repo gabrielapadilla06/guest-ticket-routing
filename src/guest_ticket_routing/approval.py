@@ -84,13 +84,20 @@ async def ask_human(
     except Exception as exc:  # the client cannot ask a person: nothing is approved
         return Approval(False, f"No human could be asked for approval ({exc}).", state)
     if result.action != "accept":
-        return Approval(False, f"The human chose {result.action}.", state)
+        return Approval(False, _not_accepted(result.action), state)
     return Approval(bool(result.data), "Approved by the human." if result.data else "The human did not tick Approve.", state)
+
+
+def _not_accepted(action: str | None) -> str:
+    if action == "decline":
+        return "The human declined. Nothing was done."
+    # "cancel" means the request was dismissed without a yes or a no.
+    return "No human has approved this yet. Nothing was done: it waits for a human."
 
 
 def _decide(config, action: str | None, content: Any, state: dict[str, Any]) -> Approval:
     if action != "accept":
-        return Approval(False, f"The human chose {action or 'no answer'}.", state)
+        return Approval(False, _not_accepted(action), state)
     try:
         value = bool(handle_elicit_accept(config, content).data)
     except Exception:

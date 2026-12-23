@@ -12,7 +12,7 @@ from fastmcp import Client
 from guest_ticket_routing import intent
 from guest_ticket_routing.data import load_listings
 from guest_ticket_routing.intent import RefundIntent
-from guest_ticket_routing.servers import build_server
+from guest_ticket_routing.servers import build_server, build_triage_server
 from guest_ticket_routing.state import StateStore
 from guest_ticket_routing.tickets import TicketType
 
@@ -87,11 +87,18 @@ def use_reader(result: RefundIntent) -> FakeReader:
     return reader
 
 
+TRIAGE = "triage"
+
+
+def server_for(ticket_type):
+    return build_triage_server() if ticket_type == TRIAGE else build_server(ticket_type)
+
+
 async def _call(ticket_type, tool, args, human, mode):
-    async with Client(build_server(ticket_type), elicitation_handler=human, mode=mode) as client:
+    async with Client(server_for(ticket_type), elicitation_handler=human, mode=mode) as client:
         result = await client.call_tool(tool, args)
         return result.structured_content
 
 
-def call(ticket_type: TicketType, tool: str, args: dict, human: Human | None = None, mode: str = "auto"):
+def call(ticket_type: TicketType | str, tool: str, args: dict, human: Human | None = None, mode: str = "auto"):
     return asyncio.run(_call(ticket_type, tool, args, human, mode))

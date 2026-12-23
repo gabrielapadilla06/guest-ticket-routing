@@ -1,10 +1,11 @@
 """The six booking tools the stranded guest agents use.
 
-Each ticket type's server exposes only its own tools (see `servers.py`):
+Each agent's server exposes only its own tools (see `servers.py`):
 
-* safety:    handoff_to_safety_agent
-* refund:    lookup_reservation, issue_refund
+* triage:    lookup_reservation
 * rebooking: lookup_reservation, search_open_listings, hold_booking, message_host
+* refund:    issue_refund
+* safety:    handoff_to_safety_agent
 
 No refund, hold or booking happens without a human's approval, and nothing at
 all happens on a ticket a human has taken over.
@@ -101,13 +102,15 @@ async def lookup_reservation(
 ) -> dict[str, Any]:
     """Look up the guest's original reservation. Read-only: it changes nothing.
 
-    Returns the price (nightly and total paid), location, number of guests,
-    bedrooms, dates and nights, the 120% price ceiling for a comparable home, and
-    what has already happened on the case (hold, booking, refund, open hand-off).
-    Give a ticket_id or a reservation_id.
+    Returns what the guest asked for (guest_requested) and wrote (guest_message),
+    the price (nightly and total paid), location, number of guests, bedrooms,
+    dates and nights, the 120% price ceiling for a comparable home, and what has
+    already happened on the case (hold, booking, refund, open hand-off). Give a
+    ticket_id or a reservation_id.
     """
     ticket = _ticket(ticket_id, reservation_id)
     view = data.reservation_view(ticket)
+    view["guest_message"] = ticket["guest_message"]
     view["case"] = case_summary(_store().read(), ticket["ticket_id"])
     return view
 
@@ -134,11 +137,11 @@ async def issue_refund(
 
     Never use this on a safety ticket before handoff_to_safety_agent: if the guest
     describes, or may describe, any of the five safety signals, a human gets the
-    ticket first and decides any refund. As a backstop, Claude reads what the
-    guest wrote. The refund goes ahead only for a clear refund-only request with
-    nothing about safety. Anything unclear, including safety or a rebooking mixed
-    with a refund, goes to a human instead. A human approves every refund. It is
-    never more than the total paid, and it closes the stay.
+    ticket first and decides any refund. As a backstop, a language model reads
+    what the guest wrote. The refund goes ahead only for a clear refund-only
+    request with nothing about safety. Anything unclear, including safety or a
+    rebooking mixed with a refund, goes to a human instead. A human approves
+    every refund. It is never more than the total paid, and it closes the stay.
     """
     ticket = _ticket(ticket_id)
     tid = ticket["ticket_id"]
@@ -192,7 +195,7 @@ async def issue_refund(
     message = (
         f"Approve a refund of EUR {amount} to {ticket['guest_name']} "
         f"(ticket {tid}, reservation {ticket['reservation_id']}, paid EUR {total_paid})? "
-        f"Claude's reading of the guest: {reading.explanation} "
+        f"The model's reading of the guest: {reading.explanation} "
         "The refund closes the stay."
     )
     decision = await approval.ask_human(

@@ -22,7 +22,8 @@ from filelock import FileLock
 from .config import PRICE_CEILING, Settings
 
 #: Ticket fields a booking agent may see. `guest_message` stays out of the
-#: reservation view, and `expected_outcome` is never used by the tools.
+#: reservation view (only `lookup_reservation` adds it), and `expected_outcome`
+#: is never used by the tools or shown to the agents.
 RESERVATION_FIELDS = (
     "ticket_id",
     "reservation_id",

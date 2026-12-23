@@ -12,14 +12,17 @@ license = { text = "MIT" }
 authors = [{ name = "Gabriela Padilla" }]
 dependencies = [
     "fastmcp>=4.2,<5",
-    "anthropic>=2.22,<3",
     "filelock>=3.12",
+    "httpx2>=2.10,<3",
+    "python-dotenv>=1.1",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
 
 [project.scripts]
+guest-triage = "guest_ticket_routing.pipeline:main"
+guest-triage-tools = "guest_ticket_routing.servers:run_triage"
 guest-safety-tools = "guest_ticket_routing.servers:run_safety"
 guest-refund-tools = "guest_ticket_routing.servers:run_refund"
 guest-rebooking-tools = "guest_ticket_routing.servers:run_rebooking"

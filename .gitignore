@@ -11,6 +11,7 @@ venv/
 htmlcov/
 .vscode/
 .idea/
+.env.local
 
 # Holds, bookings, refunds, hand-offs and messages written by the tools
 state/
