@@ -57,6 +57,8 @@ Four agents work each ticket. Each one is the model `qwen/qwen4-35b-a3b` on Open
 | 3, refund | Refunds the guest once a human approves it | `issue_refund` |
 | 4, safety | Hands the ticket to a human first, then writes the guest a message with a few questions that keep them in the loop while they wait | `handoff_to_safety_agent` |
 
+The prompt that built the agents and this run is in [build-prompt.md](build-prompt.md).
+
 ```bash
 guest-triage                          # all 60 tickets
 guest-triage --ticket LIS-TKT-0007    # only some tickets (repeat --ticket)
